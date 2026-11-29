@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.defaultMinSize
 import ir.sadteam.loancalc.R
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import ir.sadteam.loancalc.ui.theme.AppRadius
 import ir.sadteam.loancalc.ui.theme.AppWarningPill
 import androidx.compose.foundation.layout.widthIn
@@ -476,6 +475,7 @@ private fun timeLabel(millis: Long): String {
  * کارتِ خبر (طرحِ ChatGPT): نشانِ نوع (برداشت قرمز، واریز سبز، یادآوریِ قسط زرد)، عنوان و
  * متن، قرصِ منبع، زمان و فلش. نقطه‌ی کنارِ عنوان یعنی خوانده‌نشده.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun NewsCard(
     message: InboxMessageEntity,
@@ -578,9 +578,12 @@ internal fun NewsCard(
             )
             if (gapRial != null) GapFixButton(gapRial, done = message.actionState == InboxMessageEntity.ActionState.DONE, onFix = onFixGap)
             if (linkAccounts.isNotEmpty() && message.actionState != InboxMessageEntity.ActionState.DONE) {
-                androidx.compose.foundation.layout.Row(
+                // ۸ آذر ۱۴۰۵ (گزارشِ کاربر): اسکرولِ افقی دکمه‌ی دوم («وصل به …») را نصف زیرِ
+                // لبه‌ی کارت می‌برد؛ FlowRow دکمه‌ها را به خطِ بعد می‌شکند تا همه دیده شوند.
+                androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 8.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
                 ) {
                     linkAccounts.forEach { (id, name) ->
                         Text(
