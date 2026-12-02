@@ -3,6 +3,7 @@ package ir.sadteam.loancalc.ui.settings
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.CheckCircle
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -134,6 +135,19 @@ internal fun NotificationImportSettings(viewModel: SmsAutoImportViewModel) {
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             ) { Text("درستش کن") }
         }
+    }
+    // ۱۲ آذر ۱۴۰۵ (خواسته‌ی کاربر: «هر تراکنشی اومد ثبت بشه دیگه»): ثبتِ خودکار بدونِ تایید.
+    // هر دو مسیر (پیامک و اعلانِ بانکی) رو می‌پوشونه، پس وقتی هر کدوم روشنه نشون داده می‌شه.
+    val smsEnabled by viewModel.enabled.collectAsState()
+    val autoConfirmEnabled by viewModel.autoConfirmEnabled.collectAsState()
+    if (smsEnabled || notifEnabled) {
+        SettingsSwitchRow(
+            icon = Icons.Filled.CheckCircle,
+            title = "ثبتِ خودکار بدونِ تایید",
+            subtitle = if (autoConfirmEnabled) "هر تراکنشی که از پیامک یا اعلانِ بانکیِ انتخاب‌شده بیاد، مستقیم ثبت می‌شه" else "هر تراکنش اول با «آره، ثبت کن» تایید می‌شه",
+            checked = autoConfirmEnabled,
+            onCheckedChange = { viewModel.setAutoConfirmEnabled(it) },
+        )
     }
     if (!notifEnabled) return
     // 🔎 آخرین اعلان‌های بانکی و دلیلِ ثبت‌شدن/نشدن - برای وقتی «نخواند» (۱۴ مهر).

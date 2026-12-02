@@ -211,6 +211,10 @@ class BankNotificationListener : NotificationListenerService() {
             ir.sadteam.loancalc.data.UsageStats.action("notif_auto_tx")
             if (accountRepository.hasRecentAutoTwin(account.id, parsed.type, parsed.amountRial, "اعلانِ ${appLabelOf(packageName)}")) { log("twin"); return@launch }
             log("ok")
+            // ۱۲ آذر ۱۴۰۵: «ثبتِ خودکار بدونِ تایید» - وقتی روشنه، تراکنش مستقیم تاییدشده
+            // ثبت می‌شه و اعلانِ «آره، ثبت کن» نمی‌آد (تایید با همون مسیرِ دکمه انجام می‌شه،
+            // شاملِ هر دو سمتِ جابه‌جایی).
+            val autoConfirm = uiPrefs.autoTxAutoConfirmEnabled.first()
             val txId = accountRepository.addTransaction(
                 accountId = account.id,
                 type = parsed.type,
@@ -247,11 +251,11 @@ class BankNotificationListener : NotificationListenerService() {
                 kind = InboxMessageEntity.Kind.DETECTED_TX,
                 title = if (transfer != null) "جابه‌جایی بینِ حساب‌هایت" else if (isWithdrawal) "برداشتِ تازه" else "واریزِ تازه",
                 body = if (transfer != null) {
-                    "$amountToman ${ir.sadteam.loancalc.core.CoreMoneyUnit.label} از «${transfer.fromName}» به «${transfer.toName}» - خرج یا درآمد حساب نمی‌شود. درست است؟"
+                    "$amountToman ${ir.sadteam.loancalc.core.CoreMoneyUnit.label} از «${transfer.fromName}» به «${transfer.toName}» - خرج یا درآمد حساب نمی‌شود." + if (autoConfirm) " ثبت شد ✓" else " درست است؟"
                 } else if (confident) {
-                    "$amountToman ${ir.sadteam.loancalc.core.CoreMoneyUnit.label} از «${account.name}» - دسته: $category. تایید می‌کنی؟"
+                    "$amountToman ${ir.sadteam.loancalc.core.CoreMoneyUnit.label} از «${account.name}» - دسته: $category." + if (autoConfirm) " ثبت شد ✓" else " تایید می‌کنی؟"
                 } else {
-                    "$amountToman ${ir.sadteam.loancalc.core.CoreMoneyUnit.label} از «${account.name}» - دسته‌بندیش نامشخصه، لمس کن و خودت انتخاب کن."
+                    "$amountToman ${ir.sadteam.loancalc.core.CoreMoneyUnit.label} از «${account.name}» - دسته‌بندیش نامشخصه، " + if (autoConfirm) "بعداً از خودِ تراکنش عوضش کن." else "لمس کن و خودت انتخاب کن."
                 },
                 refId = txId.toString(),
                 sourceLabel = "اعلانِ ${appLabelOf(packageName)}",
@@ -261,18 +265,35 @@ class BankNotificationListener : NotificationListenerService() {
             // تا باز کردنِ برنامه خبردار نمی‌شد. فریمِ 50b و AutoTxNotifier همین را می‌بندند.
             // تصمیمِ ثبت‌شده: **همیشه** اعلان بدهد، چون دومین کارش گفتنِ «سیستم کار می‌کند»
             // است - کسی که خبری نمی‌گیرد فرض می‌کند خراب است.
-            if (!skipNotice && uiPrefs.autoTxNotifyEnabled.first()) AutoTxNotifier.notify(
-                context = applicationContext,
-                txId = txId,
-                amountRial = parsed.amountRial,
-                accountName = account.name,
-                category = category,
-                isWithdrawal = isWithdrawal,
-                confident = confident,
-                privacyMode = uiPrefs.privacyModeEnabled.first(),
-                sourceLabel = "اعلانِ ${appLabelOf(packageName)}",
+            // ۱۲ آذر ۱۴۰۵ («ثبتِ خودکار بدونِ تایید»): وقتی روشنه، تراکنش همین‌جا با همون
+            // مسیرِ دکمه‌ی «آره، ثبت کن» تایید می‌شه (شاملِ هر دو سمتِ جابه‌جایی) و اعلانِ
+            // تایید نمی‌آد؛ فقط وقتی دسته نامشخصه یه اعلانِ بی‌صدا برای انتخابِ دسته می‌آد.
+            if (!skipNotice) {
+                if (autoConfirm) {
+                    accountRepository.confirmTransaction(txId)
+                    inboxRepository.resolveByRefId(txId.toString(), done = true)
+                    ir.sadteam.loancalc.data.UsageStats.action("autotx_auto_confirmed")
+                    if (!confident) AutoTxNotifier.askCategory(
+                        applicationContext,
+                        txId,
+                        CategoryLearning.topCategories(
+                            accountRepository,
+                            accountRepository.transactionById(txId)?.type ?: "WITHDRAWAL",
+                        ),
+                    )
+                } else if (uiPrefs.autoTxNotifyEnabled.first()) AutoTxNotifier.notify(
+                    context = applicationContext,
+                    txId = txId,
+                    amountRial = parsed.amountRial,
+                    accountName = account.name,
+                    category = category,
+                    isWithdrawal = isWithdrawal,
+                    confident = confident,
+                    privacyMode = uiPrefs.privacyModeEnabled.first(),
+                    sourceLabel = "اعلانِ ${appLabelOf(packageName)}",
                     transfer = transfer,
-            )
+                )
+            }
             uiPrefs.setLastSmsImportAt("${today.y}/${today.m}/${today.d}")
             val updated = account.copy(lastSmsAt = System.currentTimeMillis())
             runCatching { accountRepository.updateAccount(updated) }

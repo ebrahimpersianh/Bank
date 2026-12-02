@@ -93,4 +93,14 @@ class SmsAutoImportViewModel @Inject constructor(
             }
         }
     }
+
+    /** سوییچِ «ثبتِ خودکار بدونِ تایید» - رجوع کن به BankSmsReceiver/BankNotificationListener.
+     * پیش‌فرض خاموش؛ کاربر بعداً از تو تنظیمات روشنش می‌کنه. */
+    val autoConfirmEnabled: StateFlow<Boolean> = uiPrefs.autoTxAutoConfirmEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setAutoConfirmEnabled(value: Boolean) {
+        ir.sadteam.loancalc.data.UsageStats.action("autotx_auto_confirm_toggled")
+        viewModelScope.launch { uiPrefs.setAutoTxAutoConfirmEnabled(value) }
+    }
 }

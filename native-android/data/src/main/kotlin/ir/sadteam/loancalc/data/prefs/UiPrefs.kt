@@ -118,6 +118,7 @@ class UiPrefs(private val context: Context) {
         val SNOOZED_REMINDERS = stringPreferencesKey("snoozed_reminders")
         val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         val AUTO_TX_NOTIFY_ENABLED = booleanPreferencesKey("auto_tx_notify_enabled")
+        val AUTO_TX_AUTO_CONFIRM_ENABLED = booleanPreferencesKey("auto_tx_auto_confirm_enabled")
         val RECENT_AUTO_IMPORT_KEYS = stringPreferencesKey("recent_auto_import_keys")
         val DAILY_EXPENSE_REMINDER_ENABLED = booleanPreferencesKey("daily_expense_reminder_enabled")
         val DANG_REMINDER_ENABLED = booleanPreferencesKey("dang_reminder_enabled")
@@ -885,6 +886,18 @@ class UiPrefs(private val context: Context) {
 
     suspend fun setAutoTxNotifyEnabled(value: Boolean) {
         context.uiPrefsDataStore.edit { it[Keys.AUTO_TX_NOTIFY_ENABLED] = value }
+    }
+
+    /** ثبتِ خودکارِ تراکنشِ بانکی بدونِ تایید (خواسته‌ی کاربر، ۱۲ آذر ۱۴۰۵): وقتی روشنه،
+     * تراکنشِ خوانده‌شده از پیامک/اعلانِ بانکیِ انتخاب‌شده مستقیم تاییدشده ثبت می‌شه و
+     * اعلانِ «آره، ثبت کن» نمی‌آد - کاربر بعداً از تو تنظیمات روشنش می‌کنه. پیش‌فرض خاموش.
+     * فقط وقتی دسته نامشخصه یه اعلانِ بی‌صدا برای انتخابِ دسته می‌آد. ایمنی‌ها سرِ جاشونن:
+     * تکراری‌گیری، جفتِ جابه‌جایی، و گزارشِ اختلافِ مانده. */
+    val autoTxAutoConfirmEnabled: Flow<Boolean> =
+        context.uiPrefsDataStore.data.map { it[Keys.AUTO_TX_AUTO_CONFIRM_ENABLED] ?: false }
+
+    suspend fun setAutoTxAutoConfirmEnabled(value: Boolean) {
+        context.uiPrefsDataStore.edit { it[Keys.AUTO_TX_AUTO_CONFIRM_ENABLED] = value }
     }
 
     /** یادآوریِ روزانه‌ی «دخل‌وخرج امروز یادت نره» (رجوع کن به DueDateReminderWorker) - پیش‌فرض خاموش
