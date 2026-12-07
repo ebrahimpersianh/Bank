@@ -197,7 +197,9 @@ class DueListViewModel @Inject constructor(
                         loan = loan,
                         installmentNumber = number,
                         kind = DueSource.LOAN,
-                        subtitle = "قسطِ ${number} از ${loanRows.size}",
+                        // نامِ بانک اولِ سطرِ دوم می‌آید تا وام‌های هم‌نامِ بانک‌های مختلف
+                        // از هم تشخیص داده شوند (درخواستِ پشتیبانی JB-VRP5WM).
+                        subtitle = if (loan.bank.isBlank()) "قسطِ ${number} از ${loanRows.size}" else "${loan.bank} · قسطِ ${number} از ${loanRows.size}",
                     ),
                 )
             }

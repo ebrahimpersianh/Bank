@@ -383,17 +383,20 @@ class DueDateReminderWorker @AssistedInject constructor(
             contentIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        // نامِ بانک بعد از نامِ وام می‌آید تا وام‌های هم‌نامِ بانک‌های مختلف از هم تشخیص داده شوند
+        // (درخواستِ پشتیبانی JB-VRP5WM). در حالتِ خصوصی نه نامِ وام می‌آید نه نامِ بانک.
+        val bankSuffix = if (loan.bank.isBlank()) "" else " (${loan.bank})"
         val notification = NotificationCompat.Builder(applicationContext, ReminderChannels.CHANNEL_DUE_DATES)
             .setSmallIcon(R.drawable.ic_notification)
             .setLargeIcon(ReminderChannels.largeIcon(applicationContext, R.drawable.notif_loan))
             // در حالتِ خصوصی نامِ وام هم نمی‌آید؛ «وامِ مسکنِ ۱۲ میلیونی» روی صفحه‌ی قفل
             // همان‌قدر افشاست که مبلغ.
-            .setContentTitle(if (privacyMode) "یادآوریِ قسط" else "یادآوری قسط ${loan.name}")
+            .setContentTitle(if (privacyMode) "یادآوریِ قسط" else "یادآوری قسط ${loan.name}$bankSuffix")
             .setContentText(
                 if (privacyMode) {
                     "قسط شماره ${toFa(m)} $whenLabel سررسید می‌شود"
                 } else {
-                    "قسط شماره ${toFa(m)} وام «${loan.name}» $whenLabel سررسید می‌شود"
+                    "قسط شماره ${toFa(m)} وام «${loan.name}»$bankSuffix $whenLabel سررسید می‌شود"
                 },
             )
             .setContentIntent(pendingIntent)
@@ -408,7 +411,7 @@ class DueDateReminderWorker @AssistedInject constructor(
         inboxRepository.post(
             kind = InboxMessageEntity.Kind.SYSTEM,
             title = "یادآوریِ قسط",
-            body = "قسط شماره ${toFa(m)} وام «${loan.name}» $whenLabel سررسید می‌شود",
+            body = "قسط شماره ${toFa(m)} وام «${loan.name}»$bankSuffix $whenLabel سررسید می‌شود",
         )
     }
 
