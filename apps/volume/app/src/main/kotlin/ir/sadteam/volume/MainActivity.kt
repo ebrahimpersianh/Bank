@@ -195,7 +195,7 @@ class MainActivity : Activity() {
      * یک بار هنگامِ بازشدنِ صفحه خوانده می‌شدند و سرویسِ دسترسی‌پذیری با تأخیر وصل
      * می‌شود، پس تیک نمی‌خورد. حالا با عوض‌شدنِ هر وضعیت، ردیف‌ها خودشان تازه می‌شوند.
      */
-    private val statusTick = Runnable {
+    private val statusTick: Runnable = Runnable {
         if (stateSignature() != lastSignature) {
             render()
             return@Runnable

@@ -115,7 +115,7 @@ object Setup {
         val me = ComponentName(c, VolumeA11yService::class.java)
         val am = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         val fromManager = runCatching {
-            am?.getEnabledAccessibilityServiceList(AccessibilityManager.FEEDBACK_ALL_MASK)
+            am?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                 ?.any { it.resolveInfo.serviceInfo.packageName == c.packageName &&
                     it.resolveInfo.serviceInfo.name == me.className } == true
         }.getOrDefault(false)
