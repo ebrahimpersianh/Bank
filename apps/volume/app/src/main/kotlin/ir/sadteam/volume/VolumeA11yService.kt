@@ -17,7 +17,7 @@ import android.view.accessibility.AccessibilityEvent
 class VolumeA11yService : AccessibilityService() {
 
     private var host: PillHost? = null
-    val pillShowing get() = host?.added == true
+    val pillShowing get() = host?.attached == true
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -40,7 +40,11 @@ class VolumeA11yService : AccessibilityService() {
         host?.remove()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // ۳۰ آذر (کاربر: «موقع تماس بعضی اوقات هست بعضی اوقات نیست»): با عوض‌شدنِ پنجره
+        // (مثلاً آمدنِ صفحه‌ی تماس) اگر گوشی باریکه را برداشته بود، همان لحظه برگردد.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ensurePill()
+    }
 
     override fun onInterrupt() {}
 
@@ -50,23 +54,28 @@ class VolumeA11yService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        cleanup()
+        // کاربر خودش دسترسی‌پذیری را خاموش کرد → برگشت به پنجره‌ی معمولی.
+        cleanup(restartOverlay = true)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        cleanup()
+        // ۳۰ آذر: بسته‌شدن توسطِ گوشی (باتری‌سیور و…) نباید پنجره‌ی معمولی را روشن کند؛
+        // آن یکی وسطِ تماس دیده نمی‌شود و رفت‌وبرگشتِ دو سرویس باریکه را خاموش‌وروشن می‌کرد.
+        // گوشی خودش سرویسِ دسترسی‌پذیریِ روشن را دوباره وصل می‌کند.
+        cleanup(restartOverlay = false)
         super.onDestroy()
     }
 
-    /** کاربر دسترسی‌پذیری را خاموش کرد → برگشت به پنجره‌ی معمولی. */
-    private fun cleanup() {
+    private fun cleanup(restartOverlay: Boolean) {
         if (!running) return
         running = false
         instance = null
         host?.remove()
         host = null
-        if (Prefs(this).enabled && Settings.canDrawOverlays(this)) OverlayService.start(this)
+        if (restartOverlay && Prefs(this).enabled && Settings.canDrawOverlays(this)) {
+            OverlayService.start(this)
+        }
     }
 
     companion object {

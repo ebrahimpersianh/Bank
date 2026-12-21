@@ -16,8 +16,18 @@ class Volume(context: Context) {
     val inCall: Boolean
         get() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
 
+    /** هنگامِ کشیدنِ انگشت، صدا قفل می‌شود تا شروع/پایانِ تماس وسطِ کشیدن جابه‌جایش نکند. */
+    private var lockedStream: Int? = null
+    fun beginGesture() { lockedStream = stream }
+    fun endGesture() { lockedStream = null }
+
     private val stream: Int
-        get() = if (inCall) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+        get() = lockedStream ?: when {
+            inCall -> AudioManager.STREAM_VOICE_CALL
+            // ۳۰ آذر: وقتی تلفن زنگ می‌خورد، باریکه صدای زنگ را کم کند نه صدای آهنگ را.
+            audio.mode == AudioManager.MODE_RINGTONE -> AudioManager.STREAM_RING
+            else -> AudioManager.STREAM_MUSIC
+        }
 
     private fun min(s: Int) = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(s) else 0
     private fun max(s: Int) = audio.getStreamMaxVolume(s)

@@ -29,6 +29,7 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        instance = this
         host = PillHost(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         goForeground()
         if (VolumeA11yService.running || !Settings.canDrawOverlays(this)) {
@@ -39,11 +40,12 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP || VolumeA11yService.running) {
+        if (intent?.action == ACTION_STOP || VolumeA11yService.running || !prefs.enabled) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!host.added && Settings.canDrawOverlays(this)) addPill()
+        // add() خودش چک می‌کند: اگر چسبیده باشد کاری نمی‌کند، اگر گوشی برداشته باشد برمی‌گرداند.
+        if (Settings.canDrawOverlays(this)) addPill()
         if (intent?.action == ACTION_SHOW) host.show()
         return START_STICKY
     }
@@ -56,13 +58,15 @@ class OverlayService : Service() {
 
     /** اگر کاربر برنامه را از فهرستِ اخیر کنار زد، دوباره بالا بیا. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (prefs.enabled) start(this)
+        // اگر میزبانِ باریکه دسترسی‌پذیری است، کنارزدنِ برنامه نباید پنجره‌ی معمولی را روشن کند.
+        if (prefs.enabled && !Setup.a11yEnabled(this)) start(this)
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         host.remove()
         showing = false
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
@@ -110,11 +114,32 @@ class OverlayService : Service() {
         /** برای صفحه‌ی اصلی: دکمه الان روی صفحه است؟ */
         @Volatile var showing = false
         @Volatile var lastError: String? = null
+        @Volatile private var instance: OverlayService? = null
+        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
-        /** روشن کردن؛ اگر سرویسِ دسترسی‌پذیری فعال است، همان باریکه را نشان می‌دهد. */
+        /**
+         * روشن کردن. میزبانِ اصلی دسترسی‌پذیری است (وسطِ تماس هم دیده می‌شود).
+         * ۳۰ آذر (کاربر: «خودش قطع میشه، خاموش روشن میشه، بعضی اوقات بالا نمیاد»):
+         * اگر دسترسی‌پذیری در تنظیمات روشن است ولی سرویس هنوز وصل نشده، فوری پنجره‌ی
+         * معمولی روشن نمی‌شود (رفت‌وبرگشتِ دو میزبان باریکه را خاموش‌وروشن می‌کرد)؛
+         * کمی صبر می‌شود و فقط اگر گوشی سرویس را وصل نکرد، پنجره‌ی معمولی پشتیبان می‌شود.
+         */
         fun start(context: Context) {
             if (VolumeA11yService.running) {
                 VolumeA11yService.instance?.ensurePill()
+                return
+            }
+            if (Setup.a11yEnabled(context)) {
+                val app = context.applicationContext
+                handler.postDelayed({
+                    if (!VolumeA11yService.running && Prefs(app).enabled &&
+                        Settings.canDrawOverlays(app)
+                    ) {
+                        runCatching {
+                            app.startForegroundService(Intent(app, OverlayService::class.java))
+                        }
+                    }
+                }, 2500)
                 return
             }
             runCatching { context.startForegroundService(Intent(context, OverlayService::class.java)) }
@@ -125,17 +150,20 @@ class OverlayService : Service() {
                 VolumeA11yService.instance?.let { it.ensurePill(); it.showPill() }
                 return
             }
+            if (Setup.a11yEnabled(context)) { start(context); return }
             val i = Intent(context, OverlayService::class.java).setAction(ACTION_SHOW)
             runCatching { context.startForegroundService(i) }
         }
 
         fun stop(context: Context) {
             VolumeA11yService.instance?.hidePill()
-            val i = Intent(context, OverlayService::class.java).setAction(ACTION_STOP)
-            runCatching { context.startService(i) }
+            // stopService نه startService با ACTION_STOP: دومی وقتی سرویس خواب است
+            // اول آن را بیدار و باریکه را یک لحظه نشان می‌داد، بعد خاموش می‌کرد.
+            runCatching { context.stopService(Intent(context, OverlayService::class.java)) }
         }
 
-        /** باریکه الان روی صفحه است (از هر کدام از دو راه)؟ */
-        fun isShowing() = showing || VolumeA11yService.instance?.pillShowing == true
+        /** باریکه الان واقعاً روی صفحه چسبیده است (از هر کدام از دو راه)؟ */
+        fun isShowing() = instance?.host?.attached == true ||
+            VolumeA11yService.instance?.pillShowing == true
     }
 }

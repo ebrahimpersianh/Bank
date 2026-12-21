@@ -44,10 +44,19 @@ class PillHost(private val context: Context, private val windowType: Int) {
     private val density get() = context.resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).roundToInt()
 
+    /** باریکه واقعاً به صفحه چسبیده است؟ (گوشی گاهی پنجره را بی‌خبر برمی‌دارد) */
+    val attached: Boolean get() = added && ::view.isInitialized && view.isAttachedToWindow
+
+    private var removing = false
+
     /** true = روی صفحه آمد. */
     @SuppressLint("ClickableViewAccessibility")
     fun add(): Boolean {
-        if (added) return true
+        // ۳۰ آذر (کاربر: «بعضی اوقات هست بعضی اوقات نیست»): پرچمِ added به‌تنهایی کافی نیست؛
+        // اگر گوشی پنجره را برداشته باشد، دوباره اضافه شود.
+        if (attached) return true
+        if (added) { added = false; runCatching { displays.unregisterDisplayListener(displayListener) } }
+        removing = false
         view = PillView(context)
         landscape = isLandscape()
         view.onLeft = prefs.left(landscape)
@@ -73,6 +82,12 @@ class PillHost(private val context: Context, private val windowType: Int) {
         view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             if (Build.VERSION.SDK_INT >= 29) v.systemGestureExclusionRects = listOf(Rect(0, 0, v.width, v.height))
         }
+        view.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {}
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                if (!removing) added = false
+            }
+        })
         // بعضی گوشی‌ها (شیائومی) بی اجازه خطا می‌دهند؛ برنامه نباید بسته شود.
         added = runCatching { wm.addView(view, lp) }.isSuccess
         if (added) {
@@ -83,6 +98,7 @@ class PillHost(private val context: Context, private val windowType: Int) {
     }
 
     fun remove() {
+        removing = true
         handler.removeCallbacksAndMessages(null)
         runCatching { displays.unregisterDisplayListener(displayListener) }
         if (added) runCatching { wm.removeView(view) }
@@ -178,6 +194,7 @@ class PillHost(private val context: Context, private val windowType: Int) {
     private fun onTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                volume.beginGesture()
                 downX = e.rawX; downY = e.rawY
                 startY = lp.y
                 startVol = volume.current()
@@ -226,6 +243,7 @@ class PillHost(private val context: Context, private val windowType: Int) {
                 } else if (sliding) {
                     refresh()
                 }
+                volume.endGesture()
             }
         }
         return true

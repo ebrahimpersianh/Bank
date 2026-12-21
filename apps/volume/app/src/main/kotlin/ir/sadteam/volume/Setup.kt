@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 
 /**
  * اجازه‌هایی که برای «همیشه روی صفحه، هیچ‌وقت بسته نشو، بعد از روشن‌شدنِ گوشی خودکار بالا بیا»
@@ -98,13 +99,38 @@ object Setup {
         )
     }
 
-    /** سرویسِ دسترسی‌پذیریِ «ولوم» روشن است؟ */
-    fun a11yOk(c: Context): Boolean {
-        if (VolumeA11yService.running) return true
-        val list = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(c, VolumeA11yService::class.java)
-        return list.split(':').any { ComponentName.unflattenFromString(it) == me }
+    /** حالتِ صرفه‌جوییِ باتریِ گوشی همین حالا روشن است؟ (سرویس‌ها را می‌بندد) */
+    fun powerSaveOn(c: Context): Boolean {
+        val pm = c.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isPowerSaveMode
     }
+
+    /**
+     * سرویسِ دسترسی‌پذیریِ «ولوم» در تنظیماتِ گوشی روشن شده؟ (حتی اگر گوشی موقتاً بسته باشدش)
+     * ۳۰ آذر (کاربر: «فعال کردم ولی تنظیمات می‌گه دوباره فعال»): هم از خودِ مدیرِ
+     * دسترسی‌پذیری خوانده می‌شود، هم از فهرستِ تنظیمات؛ نامِ کوتاه (‎.VolumeA11yService)
+     * و بلندِ سرویس هر دو پذیرفته‌اند.
+     */
+    fun a11yEnabled(c: Context): Boolean {
+        val me = ComponentName(c, VolumeA11yService::class.java)
+        val am = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        val fromManager = runCatching {
+            am?.getEnabledAccessibilityServiceList(AccessibilityManager.FEEDBACK_ALL_MASK)
+                ?.any { it.resolveInfo.serviceInfo.packageName == c.packageName &&
+                    it.resolveInfo.serviceInfo.name == me.className } == true
+        }.getOrDefault(false)
+        if (fromManager) return true
+        val list = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?: return false
+        return list.split(':').any { entry ->
+            val cn = ComponentName.unflattenFromString(entry.trim()) ?: return@any false
+            cn.packageName == c.packageName &&
+                (cn.className == me.className || cn.className == ".VolumeA11yService")
+        }
+    }
+
+    /** سرویسِ دسترسی‌پذیری روشن است و همین حالا هم زنده است؟ */
+    fun a11yOk(c: Context): Boolean = VolumeA11yService.running || a11yEnabled(c)
 
     fun openA11y(c: Context) = openFirst(c, listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), appDetails(c)))
 

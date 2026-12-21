@@ -98,8 +98,24 @@ class MainActivity : Activity() {
         super.onResume()
         render()
         // اجازه‌ی اصلی داده شده و کاربر خاموشش نکرده → همین حالا روشن شود.
-        if (Setup.overlayOk(this) && prefs.enabled) OverlayService.start(this)
+        // (اگر فقط دسترسی‌پذیری روشن باشد هم کافی است؛ میزبان را OverlayService.start انتخاب می‌کند.)
+        if ((Setup.overlayOk(this) || Setup.a11yEnabled(this)) && prefs.enabled) {
+            OverlayService.start(this)
+        }
     }
+
+    override fun onPause() {
+        status.removeCallbacks(statusTick)
+        super.onPause()
+    }
+
+    /** امضای وضعیتِ اجازه‌ها؛ عوض‌شدنش یعنی ردیف‌ها باید تازه شوند. */
+    private fun stateSignature() = listOf(
+        Setup.overlayOk(this), Setup.batteryOk(this), Setup.a11yEnabled(this),
+        VolumeA11yService.running, Setup.powerSaveOn(this), prefs.enabled,
+        OverlayService.isShowing(),
+    ).joinToString(",")
+    private var lastSignature = ""
 
     private fun render() {
         list.removeAllViews()
@@ -108,7 +124,12 @@ class MainActivity : Activity() {
             Setup.overlayOk(this),
         ) { startActivity(Setup.overlayIntent(this)) }
         row(
-            "بدونِ محدودیتِ باتری", "تا گوشی برای صرفه‌جویی، دکمه را نبندد.",
+            "بدونِ محدودیتِ باتری",
+            "تا گوشی برای صرفه‌جویی، دکمه را نبندد." +
+                if (Setup.powerSaveOn(this)) {
+                    " ⚠️ حالتِ صرفه‌جوییِ باتریِ گوشی همین حالا روشن است و ممکن است دکمه را ببندد؛" +
+                        " این ردیف و «اجرای خودکار» را روشن کن تا در باتری‌سیور هم بماند."
+                } else "",
             Setup.batteryOk(this),
         ) { Setup.openBattery(this, preferList = batteryTaps++ > 0) }
         val autoDone = autostartSeen.getBoolean("autostart_opened", false)
@@ -130,21 +151,22 @@ class MainActivity : Activity() {
             }
         }
         // ۱۴ آبان (کاربر: «وسطِ تماس نبود»): صفحه‌ی تماس فقط پنجره‌ی دسترسی‌پذیری را نشان می‌دهد.
-        val a11yOn = Setup.a11yOk(this)
+        val a11yOn = Setup.a11yEnabled(this)
         val a11yTried = autostartSeen.getBoolean("a11y_opened", false)
         row(
             "وسطِ تماس هم باشد",
             "در صفحه‌ای که باز می‌شود «ولوم» (یا «برنامه‌های نصب‌شده» ← «ولوم») را روشن کن. " +
-                if (a11yTried && !a11yOn) "اگر خاکستری بود و نمی‌شد: صفحه‌ی برنامه باز می‌شود؛ سه‌نقطه‌ی بالا ← «اجازه‌ی تنظیماتِ محدود»، بعد دوباره همین را بزن." else "",
+                if (a11yOn && !VolumeA11yService.running) {
+                    "روشن شده ولی گوشی هنوز وصلش نکرده (معمولاً باتری‌سیور)؛ ردیفِ باتری و اجرای خودکار را هم روشن کن."
+                } else if (a11yTried && !a11yOn) {
+                    "اگر خاکستری بود و نمی‌شد: تنظیمات ← برنامه‌ها ← ولوم ← سه‌نقطه‌ی بالا ← «اجازه‌ی تنظیماتِ محدود»، بعد برگرد و همین ردیف را بزن."
+                } else "",
             a11yOn,
         ) {
-            if (a11yTried && !Setup.a11yOk(this)) {
-                autostartSeen.edit().putBoolean("a11y_opened", false).apply()
-                Setup.openAppDetails(this)
-            } else {
-                autostartSeen.edit().putBoolean("a11y_opened", true).apply()
-                Setup.openA11y(this)
-            }
+            // ۳۰ آذر (کاربر: «فعال کردم ولی می‌گه دوباره فعال»): این دکمه همیشه صفحه‌ی
+            // دسترسی‌پذیری را باز می‌کند؛ قبلاً یک بار در میان صفحه‌ی برنامه باز می‌شد و گیج می‌کرد.
+            autostartSeen.edit().putBoolean("a11y_opened", true).apply()
+            Setup.openA11y(this)
         }
         // ۱۳ آبان (کاربر: «اون دوتا اعلان بالا نیان»): اعلانِ خودمان را می‌شود خاموش کرد و دکمه می‌ماند؛
         // اعلانِ «Android System» مالِ خودِ گوشی است و فقط با نگه‌داشتنش خاموش می‌شود.
@@ -158,28 +180,42 @@ class MainActivity : Activity() {
             autostartSeen.edit().putBoolean("hide_opened", true).apply()
             Setup.openNotificationSettings(this)
         }
-        val on = prefs.enabled && Setup.overlayOk(this)
+        val on = prefs.enabled && (Setup.overlayOk(this) || Setup.a11yEnabled(this))
         main.text = if (on) "خاموش کردنِ دکمه" else "روشن کردنِ دکمه"
         main.background = round(if (on) Color.rgb(120, 132, 127) else green, dp(16))
         showMe.visibility = if (on) View.VISIBLE else View.GONE
+        lastSignature = stateSignature()
         status.removeCallbacks(statusTick)
-        status.postDelayed(statusTick, 600)
+        status.postDelayed(statusTick, 1000)
     }
 
-    /** وضعیتِ واقعیِ قرص (سرویس کمی بعد از روشن‌شدن بالا می‌آید، پس با تأخیر خوانده می‌شود). */
+    /**
+     * وضعیتِ واقعیِ قرص، هر ثانیه تا وقتی این صفحه باز است.
+     * ۳۰ آذر (کاربر: «فعال کردم ولی تنظیمات نشون نمی‌ده فعال شده»): قبلاً ردیف‌ها فقط
+     * یک بار هنگامِ بازشدنِ صفحه خوانده می‌شدند و سرویسِ دسترسی‌پذیری با تأخیر وصل
+     * می‌شود، پس تیک نمی‌خورد. حالا با عوض‌شدنِ هر وضعیت، ردیف‌ها خودشان تازه می‌شوند.
+     */
     private val statusTick = Runnable {
-        val on = prefs.enabled && Setup.overlayOk(this)
+        if (stateSignature() != lastSignature) {
+            render()
+            return@Runnable
+        }
+        val on = prefs.enabled && (Setup.overlayOk(this) || Setup.a11yEnabled(this))
         status.text = when {
-            !Setup.overlayOk(this) -> "اول «نمایش روی برنامه‌های دیگر» را روشن کن."
+            !Setup.overlayOk(this) && !Setup.a11yEnabled(this) ->
+                "اول «نمایش روی برنامه‌های دیگر» را روشن کن."
             !on -> "دکمه خاموش است."
             OverlayService.isShowing() -> "باریکه کنارِ صفحه است. اگر نمی‌بینی‌اش «نشانم بده» را بزن."
+            Setup.a11yEnabled(this) && !VolumeA11yService.running ->
+                "دسترسی‌پذیری روشن است ولی گوشی سرویس را بسته (معمولاً باتری‌سیور)؛ ردیفِ باتری و اجرای خودکار را چک کن."
             OverlayService.lastError != null -> "گوشی اجازه‌ی نمایشِ دکمه را نداد. ردیف‌های بالا را دوباره نگاه کن."
             else -> "در حالِ روشن‌شدن…"
         }
+        status.postDelayed(statusTick, 1000)
     }
 
     private fun toggleMain() {
-        if (!Setup.overlayOk(this)) {
+        if (!Setup.overlayOk(this) && !Setup.a11yEnabled(this)) {
             startActivity(Setup.overlayIntent(this))
             return
         }
