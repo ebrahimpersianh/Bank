@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         render()
         // اجازه‌ی اصلی داده شده و کاربر خاموشش نکرده → همین حالا روشن شود.
         // (اگر فقط دسترسی‌پذیری روشن باشد هم کافی است؛ میزبان را OverlayService.start انتخاب می‌کند.)
-        if ((Setup.overlayOk(this) || Setup.a11yEnabled(this)) && prefs.enabled) {
+        if ((Setup.overlayOk(this) || Setup.a11yOk(this)) && prefs.enabled) {
             OverlayService.start(this)
         }
     }
@@ -109,9 +109,13 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    /** امضای وضعیتِ اجازه‌ها؛ عوض‌شدنش یعنی ردیف‌ها باید تازه شوند. */
+    /**
+     * امضای وضعیتِ اجازه‌ها؛ عوض‌شدنش یعنی ردیف‌ها باید تازه شوند.
+     * ۳۰ آذر (بهینه‌سازیِ باتری): a11yOk وقتی سرویس زنده است همان‌جا true است و
+     * هر ثانیه از مدیرِ دسترسی‌پذیری و تنظیماتِ گوشی پرس‌وجو نمی‌کند.
+     */
     private fun stateSignature() = listOf(
-        Setup.overlayOk(this), Setup.batteryOk(this), Setup.a11yEnabled(this),
+        Setup.overlayOk(this), Setup.batteryOk(this), Setup.a11yOk(this),
         VolumeA11yService.running, Setup.powerSaveOn(this), prefs.enabled,
         OverlayService.isShowing(),
     ).joinToString(",")
@@ -151,7 +155,7 @@ class MainActivity : Activity() {
             }
         }
         // ۱۴ آبان (کاربر: «وسطِ تماس نبود»): صفحه‌ی تماس فقط پنجره‌ی دسترسی‌پذیری را نشان می‌دهد.
-        val a11yOn = Setup.a11yEnabled(this)
+        val a11yOn = Setup.a11yOk(this)
         val a11yTried = autostartSeen.getBoolean("a11y_opened", false)
         row(
             "وسطِ تماس هم باشد",
@@ -180,7 +184,7 @@ class MainActivity : Activity() {
             autostartSeen.edit().putBoolean("hide_opened", true).apply()
             Setup.openNotificationSettings(this)
         }
-        val on = prefs.enabled && (Setup.overlayOk(this) || Setup.a11yEnabled(this))
+        val on = prefs.enabled && (Setup.overlayOk(this) || Setup.a11yOk(this))
         main.text = if (on) "خاموش کردنِ دکمه" else "روشن کردنِ دکمه"
         main.background = round(if (on) Color.rgb(120, 132, 127) else green, dp(16))
         showMe.visibility = if (on) View.VISIBLE else View.GONE
@@ -200,9 +204,9 @@ class MainActivity : Activity() {
             render()
             return@Runnable
         }
-        val on = prefs.enabled && (Setup.overlayOk(this) || Setup.a11yEnabled(this))
+        val on = prefs.enabled && (Setup.overlayOk(this) || Setup.a11yOk(this))
         status.text = when {
-            !Setup.overlayOk(this) && !Setup.a11yEnabled(this) ->
+            !Setup.overlayOk(this) && !Setup.a11yOk(this) ->
                 "اول «نمایش روی برنامه‌های دیگر» را روشن کن."
             !on -> "دکمه خاموش است."
             OverlayService.isShowing() -> "باریکه کنارِ صفحه است. اگر نمی‌بینی‌اش «نشانم بده» را بزن."
@@ -215,7 +219,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMain() {
-        if (!Setup.overlayOk(this) && !Setup.a11yEnabled(this)) {
+        if (!Setup.overlayOk(this) && !Setup.a11yOk(this)) {
             startActivity(Setup.overlayIntent(this))
             return
         }

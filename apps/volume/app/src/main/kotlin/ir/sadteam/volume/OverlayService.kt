@@ -116,6 +116,7 @@ class OverlayService : Service() {
         @Volatile var lastError: String? = null
         @Volatile private var instance: OverlayService? = null
         private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val FALLBACK_TOKEN = Any()
 
         /**
          * روشن کردن. میزبانِ اصلی دسترسی‌پذیری است (وسطِ تماس هم دیده می‌شود).
@@ -131,6 +132,9 @@ class OverlayService : Service() {
             }
             if (Setup.a11yEnabled(context)) {
                 val app = context.applicationContext
+                // ۳۰ آذر (بهینه‌سازیِ باتری): بازشدنِ قفل و بازشدنِ برنامه هر کدام یکی از این
+                // بررسی‌های تأخیری می‌گذاشتند؛ فقط یکی در صف بماند، نه چندتا روی هم.
+                handler.removeCallbacksAndMessages(FALLBACK_TOKEN)
                 handler.postDelayed({
                     if (!VolumeA11yService.running && Prefs(app).enabled &&
                         Settings.canDrawOverlays(app)
@@ -139,7 +143,7 @@ class OverlayService : Service() {
                             app.startForegroundService(Intent(app, OverlayService::class.java))
                         }
                     }
-                }, 2500)
+                }, FALLBACK_TOKEN, 2500)
                 return
             }
             runCatching { context.startForegroundService(Intent(context, OverlayService::class.java)) }

@@ -130,7 +130,10 @@ class PillHost(private val context: Context, private val windowType: Int) {
         override fun onDisplayAdded(displayId: Int) {}
         override fun onDisplayRemoved(displayId: Int) {}
         override fun onDisplayChanged(displayId: Int) {
-            if (isLandscape() != landscape) onConfigurationChanged()
+            // ۳۰ آذر (بهینه‌سازیِ باتری): این با تغییرِ روشنایی هم صدا زده می‌شود؛
+            // چکِ ارزان از اندازه‌های آماده‌ی خودِ برنامه، بدونِ پرس‌وجو از پنجره‌ساز.
+            val m = context.resources.displayMetrics
+            if ((m.widthPixels > m.heightPixels) != landscape) onConfigurationChanged()
         }
     }
 

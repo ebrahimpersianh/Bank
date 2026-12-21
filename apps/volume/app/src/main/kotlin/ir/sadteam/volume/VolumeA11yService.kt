@@ -29,6 +29,10 @@ class VolumeA11yService : AccessibilityService() {
     }
 
     fun ensurePill() {
+        // ۳۰ آذر (کاربر: «باتری خیلی مصرف نکنه و بهینه باشه»): این با هر عوض‌شدنِ پنجره
+        // صدا زده می‌شود؛ اگر باریکه سرِ جایش چسبیده است، همان‌جا برگرد و تنظیمات را نخوان.
+        // خاموش‌کردنِ دکمه باریکه را برمی‌دارد، پس چسبیده‌بودن یعنی هنوز روشن است.
+        if (host?.attached == true) return
         if (!Prefs(this).enabled) return
         val h = host ?: PillHost(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY).also { host = it }
         h.add()

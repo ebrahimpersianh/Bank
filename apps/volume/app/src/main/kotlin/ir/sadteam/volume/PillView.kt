@@ -38,9 +38,9 @@ class PillView(context: Context) : View(context) {
         invalidate()
     }
 
-    /** بی‌صدا: خط کم‌رنگ می‌شود. */
+    /** بی‌صدا: خط کم‌رنگ می‌شود. (۳۰ آذر: مقدارِ تکراری بازنقاشی نمی‌خواهد؛ هنگامِ کشیدن زیاد صدا زده می‌شود.) */
     var muted = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     /** حالتِ جابه‌جایی: حاشیه‌ی سفید. */
     var moving = false
@@ -52,7 +52,7 @@ class PillView(context: Context) : View(context) {
 
     /** باریکه به کدام لبه چسبیده. */
     var onLeft = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     private var shownLevel = 0.5f
     private var expand = 0f
