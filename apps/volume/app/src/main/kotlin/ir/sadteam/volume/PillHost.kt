@@ -36,31 +36,46 @@ class PillHost(private val context: Context, private val windowType: Int) {
     private val volume = Volume(context)
     private val prefs = Prefs(context)
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var view: PillView
-    private lateinit var lp: WindowManager.LayoutParams
+
+    // ۳۰ آذر (کاربر: «دوتا خط هست، یکی وسط یکی پایین‌تر»): نما و پارامترهایش فقط یک بار
+    // ساخته می‌شوند و همیشه همان یکی دوباره اضافه می‌شود. قبلاً هر بار که گوشی لحظه‌ای
+    // پنجره را «چسبیده» نشان نمی‌داد (درست بعد از addView یا هنگامِ عوض‌شدنِ پنجره)،
+    // نمای تازه‌ای ساخته و اضافه می‌شد بی‌آن‌که قبلی برداشته شود؛ پس دو باریکه می‌ماند:
+    // یکی سرِ جای ذخیره‌شده و یکی وسط (وقتی «نشانم بده» فقط نمای تازه را وسط می‌برد).
+    private var view: PillView? = null
+    private var lp: WindowManager.LayoutParams? = null
     var added = false
         private set
+    private var addedAtMs = 0L
+    private var displayListenerRegistered = false
 
     private val density get() = context.resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).roundToInt()
 
     /** باریکه واقعاً به صفحه چسبیده است؟ (گوشی گاهی پنجره را بی‌خبر برمی‌دارد) */
-    val attached: Boolean get() = added && ::view.isInitialized && view.isAttachedToWindow
+    val attached: Boolean get() = added && view?.isAttachedToWindow == true
 
     private var removing = false
 
-    /** true = روی صفحه آمد. */
+    /** true = روی صفحه آمد. در هر لحظه فقط یک باریکه در کلِ برنامه روی صفحه است. */
     @SuppressLint("ClickableViewAccessibility")
-    fun add(): Boolean {
-        // ۳۰ آذر (کاربر: «بعضی اوقات هست بعضی اوقات نیست»): پرچمِ added به‌تنهایی کافی نیست؛
-        // اگر گوشی پنجره را برداشته باشد، دوباره اضافه شود.
-        if (attached) return true
-        if (added) { added = false; runCatching { displays.unregisterDisplayListener(displayListener) } }
+    fun add(): Boolean = synchronized(LOCK) {
+        // همین میزبان از قبل روی صفحه است (یا تازه اضافه شده و چسبیدنش هنوز گزارش نشده):
+        // دوباره اضافه نکن، وگرنه باریکه‌ی دوم ساخته می‌شود.
+        if (activeHost === this && added &&
+            (attached || SystemClock.uptimeMillis() - addedAtMs < ATTACH_GRACE_MS)
+        ) return@synchronized true
+        // میزبانِ دیگر (پنجره‌ی معمولی/دسترسی‌پذیری) اگر باریکه‌اش روی صفحه است،
+        // همان لحظه و هم‌زمان برداشته شود؛ تحویلِ بینِ دو سرویس نباید دو باریکه نشان دهد.
+        activeHost?.takeIf { it !== this }?.removeLocked()
+        // اگر گوشی پنجره‌ی قبلیِ همین میزبان را بی‌خبر برداشته، اول همان نمای قبلی را
+        // از پنجره‌ساز پاک کن (اگر هنوز آن‌جا باشد واقعاً برداشته می‌شود)، بعد دوباره اضافه کن.
+        if (added) detachFromWindow()
         removing = false
-        view = PillView(context)
+        val v = view ?: PillView(context).also { view = it }
         landscape = isLandscape()
-        view.onLeft = prefs.left(landscape)
-        lp = WindowManager.LayoutParams(
+        v.onLeft = prefs.left(landscape)
+        val params = lp ?: WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
@@ -71,48 +86,93 @@ class PillHost(private val context: Context, private val windowType: Int) {
         ).apply {
             // LEFT نه START: مختصات در گوشیِ فارسی هم از چپ شمرده شود.
             gravity = Gravity.TOP or Gravity.LEFT
-            y = savedY()
             if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-        }
-        lp.x = edgeX()
-        view.setOnTouchListener { _, e -> onTouch(e) }
-        // کشیدنِ بالا/پایین نباید «برگشتِ» اشاره‌ای گوشی را فعال کند.
-        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            if (Build.VERSION.SDK_INT >= 29) v.systemGestureExclusionRects = listOf(Rect(0, 0, v.width, v.height))
-        }
-        view.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: android.view.View) {}
-            override fun onViewDetachedFromWindow(v: android.view.View) {
-                if (!removing) added = false
+        }.also { lp = it }
+        params.y = savedY()
+        params.x = edgeX()
+        v.setOnTouchListener { _, e -> onTouch(e) }
+        if (!listenersSet) {
+            listenersSet = true
+            // کشیدنِ بالا/پایین نباید «برگشتِ» اشاره‌ای گوشی را فعال کند.
+            v.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                if (Build.VERSION.SDK_INT >= 29) {
+                    view.systemGestureExclusionRects = listOf(Rect(0, 0, view.width, view.height))
+                }
             }
-        })
-        // بعضی گوشی‌ها (شیائومی) بی اجازه خطا می‌دهند؛ برنامه نباید بسته شود.
-        added = runCatching { wm.addView(view, lp) }.isSuccess
-        if (added) {
-            refresh()
-            runCatching { displays.registerDisplayListener(displayListener, handler) }
+            v.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: android.view.View) {}
+                override fun onViewDetachedFromWindow(view: android.view.View) {
+                    if (!removing) {
+                        added = false
+                        if (activeHost === this@PillHost) activeHost = null
+                    }
+                }
+            })
         }
-        return added
+        // بعضی گوشی‌ها (شیائومی) بی اجازه خطا می‌دهند؛ برنامه نباید بسته شود.
+        // «از قبل اضافه شده» یعنی همان یک باریکه سرِ جایش است، نه خطا.
+        added = try {
+            wm.addView(v, params)
+            true
+        } catch (e: IllegalStateException) {
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (added) {
+            addedAtMs = SystemClock.uptimeMillis()
+            activeHost = this
+            refresh()
+            if (!displayListenerRegistered) {
+                displayListenerRegistered =
+                    runCatching { displays.registerDisplayListener(displayListener, handler) }.isSuccess
+            }
+        }
+        added
     }
 
-    fun remove() {
+    private var listenersSet = false
+
+    /** برداشتنِ نمای همین میزبان از پنجره‌ساز، اگر هنوز آن‌جا باشد. */
+    private fun detachFromWindow() {
+        val v = view ?: return
+        val wasRemoving = removing
+        removing = true
+        runCatching { wm.removeViewImmediate(v) }
+        removing = wasRemoving
+        added = false
+    }
+
+    fun remove() = synchronized(LOCK) { removeLocked() }
+
+    private fun removeLocked() {
         removing = true
         handler.removeCallbacksAndMessages(null)
-        runCatching { displays.unregisterDisplayListener(displayListener) }
-        if (added) runCatching { wm.removeView(view) }
-        added = false
+        if (displayListenerRegistered) {
+            runCatching { displays.unregisterDisplayListener(displayListener) }
+            displayListenerRegistered = false
+        }
+        // فقط نمای خودِ همین میزبان برداشته می‌شود؛ اگر میزبانِ فعال آن یکی است، دست نمی‌خورد.
+        detachFromWindow()
+        if (activeHost === this) activeHost = null
     }
 
     /** «نشانم بده»: وسطِ لبه، و یک لحظه پررنگ. */
     fun show() {
-        if (!added) return
-        lp.y = (screenH() - pillH()) / 2
+        // اگر باریکه‌ی میزبانِ دیگر روی صفحه است، اول همان یکی برداشته و این یکی بیاید؛
+        // وسط‌بردن فقط روی همان تک‌باریکه انجام می‌شود.
+        if (activeHost !== this || !added) {
+            if (!add()) return
+        }
+        val v = view ?: return
+        val params = lp ?: return
+        params.y = (screenH() - pillH()) / 2
         savePosition()
-        runCatching { wm.updateViewLayout(view, lp) }
-        view.active = true
-        handler.postDelayed({ if (added) view.active = false }, 1500)
+        runCatching { wm.updateViewLayout(v, params) }
+        v.active = true
+        handler.postDelayed({ if (added) v.active = false }, 1500)
         refresh()
     }
 
@@ -151,16 +211,19 @@ class PillHost(private val context: Context, private val windowType: Int) {
     }
 
     private fun savePosition() {
-        prefs.setYFrac(landscape, lp.y.toFloat() / maxY().coerceAtLeast(1))
+        val params = lp ?: return
+        prefs.setYFrac(landscape, params.y.toFloat() / maxY().coerceAtLeast(1))
     }
 
     private fun applyPosition() {
         if (!added || moving) return
+        val v = view ?: return
+        val params = lp ?: return
         landscape = isLandscape()
-        view.onLeft = prefs.left(landscape)
-        lp.y = savedY()
-        lp.x = edgeX()
-        runCatching { wm.updateViewLayout(view, lp) }
+        v.onLeft = prefs.left(landscape)
+        params.y = savedY()
+        params.x = edgeX()
+        runCatching { wm.updateViewLayout(v, params) }
     }
 
     private fun screenW(): Int = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width() else context.resources.displayMetrics.widthPixels
@@ -171,8 +234,9 @@ class PillHost(private val context: Context, private val windowType: Int) {
     private fun edgeX() = if (prefs.left(landscape)) 0 else screenW() - pillW()
 
     private fun refresh() {
-        view.level = volume.level()
-        view.muted = volume.isMuted()
+        val v = view ?: return
+        v.level = volume.level()
+        v.muted = volume.isMuted()
     }
 
     // ── لمس ──────────────────────────────────────────────────────────────────────
@@ -189,12 +253,14 @@ class PillHost(private val context: Context, private val windowType: Int) {
     private val holdRunnable = Runnable {
         if (!sliding) {
             moving = true
-            view.moving = true
+            view?.moving = true
             buzz()
         }
     }
 
     private fun onTouch(e: MotionEvent): Boolean {
+        val view = view ?: return false
+        val lp = lp ?: return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 volume.beginGesture()
@@ -283,7 +349,7 @@ class PillHost(private val context: Context, private val windowType: Int) {
         // گاهی نادیده می‌گیرد؛ هم لرزشِ لمسیِ خودِ نما و هم لرزشِ «لمسی»ِ صریح و قوی‌تر.
         runCatching {
             @Suppress("DEPRECATION")
-            view.performHapticFeedback(
+            view?.performHapticFeedback(
                 android.view.HapticFeedbackConstants.LONG_PRESS,
                 android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING,
             )
@@ -299,6 +365,11 @@ class PillHost(private val context: Context, private val windowType: Int) {
     }
 
     private companion object {
+        /** تنها میزبانی که باریکه‌اش الان روی صفحه است؛ دومی همیشه اولی را برمی‌دارد. */
+        @Volatile var activeHost: PillHost? = null
+        val LOCK = Any()
+        /** بعد از addView چسبیدنِ نما کمی طول می‌کشد؛ در این مدت دوباره اضافه نمی‌شود. */
+        const val ATTACH_GRACE_MS = 1500L
         const val HOLD_MS = 600L
         const val DOUBLE_TAP_MS = 280L
         const val STEP_DP = 14f
